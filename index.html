@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Asistencia por QR</title>
+
+<!-- Librerías -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/minified/html5-qrcode.min.js"></script>
+
+<style>
+    body { font-family: Arial; padding: 15px; }
+    .card { padding: 12px; border:1px solid #ccc; border-radius:10px; margin-bottom:15px; }
+    button { padding:8px 14px; border-radius:6px; cursor:pointer; }
+    table { width:100%; border-collapse: collapse; margin-top:10px; }
+    th, td { border:1px solid #ddd; padding:8px; }
+    th { background:#f0f0f0; }
+</style>
+</head>
+
+<body>
+
+<h2>Asistencia con Código QR</h2>
+
+<!-- Generador -->
+<div class="card">
+    <h3>Generar Código QR</h3>
+    <input id="qrText" type="text" placeholder="Escribe nombre o ID..." style="width:100%; padding:8px;">
+    <button onclick="makeQR()">Generar</button>
+    <button onclick="downloadQR()">Descargar QR</button>
+    <div id="qrcode" style="margin-top:10px;"></div>
+</div>
+
+<!-- Escáner -->
+<div class="card">
+    <h3>Escanear QR (Cámara Trasera)</h3>
+    <button onclick="startScan()" id="scanBtn">Iniciar escáner</button>
+    <button onclick="stopScan()" id="stopBtn" disabled>Detener</button>
+    <div id="reader" style="width:100%; max-width:350px; margin-top:10px;"></div>
+</div>
+
+<!-- Lista -->
+<div class="card">
+    <h3>Lista de Asistencia</h3>
+    <table id="table">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Texto QR</th>
+                <th>Fecha</th>
+                <th>Hora</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+    <button onclick="exportCSV()">Exportar Excel (CSV)</button>
+</div>
+
+<script>
+/* ------------------- GENERAR QR ------------------- */
+let qrCode;
+
+function makeQR(){
+    const text = document.getElementById("qrText").value.trim();
+    if(!text){ alert("Escribe texto para generar QR"); return; }
+
+    document.getElementById("qrcode").innerHTML = "";
+    qrCode = new QRCode("qrcode", {
+        text: text,
+        width: 200,
+        height: 200
+    });
+}
+
+function downloadQR(){
+    const img = document.querySelector("#qrcode img");
+    if(!img){ alert("Primero genera un QR"); return; }
+
+    const link = document.createElement("a");
+    link.href = img.src;
+    link.download = "codigo_qr.png";
+    link.click();
+}
+
+
+/* ------------------- ESCANEAR QR ------------------- */
+let html5QrCode;
+
+async function startScan(){
+    document.getElementById("scanBtn").disabled = true;
+    document.getElementById("stopBtn").disabled = false;
+
+    html5QrCode = new Html5Qrcode("reader");
+
+    try {
+        const cameras = await Html5Qrcode.getCameras();
+
+        if (!cameras || cameras.length === 0){
+            alert("No hay cámaras disponibles");
+            return;
+        }
+
+        // Intentar encontrar cámara trasera
+        let backCam = cameras.find(cam =>
+            cam.label.toLowerCase().includes("back") ||
+            cam.label.toLowerCase().includes("rear") ||
+            cam.label.toLowerCase().includes("environment")
+        );
+
+        if(!backCam) backCam = cameras[cameras.length-1];
+
+        await html5QrCode.start(
+            { deviceId: { exact: backCam.id } },
+            { fps: 10, qrbox: 250 },
+            qrDetected
+        );
+
+    } catch (err){
+        alert("Error iniciando cámara: " + err);
+        document.getElementById("scanBtn").disabled = false;
+        document.getElementById("stopBtn").disabled = true;
+    }
+}
+
+async function stopScan(){
+    if(html5QrCode){
+        await html5QrCode.stop();
+        html5QrCode.clear();
+    }
+    document.getElementById("scanBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+}
+
+/* Cuando se detecta un QR */
+function qrDetected(decoded){
+    addToTable(decoded);
+}
+
+
+/* ------------------- LISTA ------------------- */
+let asistencia = [];
+
+function addToTable(texto){
+    const fecha = new Date();
+    const f = fecha.toLocaleDateString();
+    const h = fecha.toLocaleTimeString();
+
+    asistencia.push({texto, f, h});
+
+    const tbody = document.querySelector("#table tbody");
+    const row = document.createElement("tr");
+
+    row.innerHTML = `
+        <td>${asistencia.length}</td>
+        <td>${texto}</td>
+        <td>${f}</td>
+        <td>${h}</td>
+    `;
+
+    tbody.appendChild(row);
+}
+
+
+/* ------------------- EXPORTAR CSV ------------------- */
+function exportCSV(){
+    if(asistencia.length === 0){
+        alert("No hay datos");
+        return;
+    }
+
+    const header = "No,Texto,Fecha,Hora\n";
+    const rows = asistencia
+        .map((a,i)=> `${i+1},"${a.texto}",${a.f},${a.h}`)
+        .join("\n");
+
+    const csv = header + rows;
+    const blob = new Blob([csv], {type:"text/csv"});
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "asistencia.csv";
+    a.click();
+}
+
+</script>
+
+</body>
+</html>
